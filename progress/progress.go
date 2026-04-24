@@ -98,7 +98,8 @@ func (m model) renderNoTTY(current int) string {
 }
 
 type ProgressReader struct {
-	reader io.Reader
+	reader       io.Reader
+	pendingValue *int
 }
 
 func NewProgressReader(r io.Reader) *ProgressReader {
@@ -112,15 +113,26 @@ func (pr *ProgressReader) ReadProgress() (int, error) {
 	var singleByte [1]byte
 
 	for {
+		if pr.pendingValue != nil {
+			val := *pr.pendingValue
+			pr.pendingValue = nil
+			return val, io.EOF
+		}
+
 		n, err := pr.reader.Read(singleByte[:])
 		if err != nil {
 			if err == io.EOF {
 				if builder.Len() > 0 {
-					val, parseErr := strconv.Atoi(strings.TrimSpace(builder.String()))
-					if parseErr != nil {
-						return 0, io.EOF
+					str := strings.TrimSpace(builder.String())
+					builder.Reset()
+					if str != "" {
+						val, parseErr := strconv.Atoi(str)
+						if parseErr == nil {
+							pr.pendingValue = new(int)
+							*pr.pendingValue = 0
+							return val, nil
+						}
 					}
-					return val, io.EOF
 				}
 				return 0, io.EOF
 			}

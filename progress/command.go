@@ -15,26 +15,38 @@ func (o Options) Run() error {
 	firstRender := true
 	for {
 		current, err := reader.ReadProgress()
+
+		if err == nil {
+			if m.isTTY {
+				if !firstRender {
+					fmt.Fprint(os.Stderr, "\r")
+				}
+				fmt.Fprint(os.Stderr, m.render(current))
+			} else {
+				if !firstRender {
+					fmt.Fprint(os.Stdout, "\r")
+				}
+				fmt.Fprint(os.Stdout, m.render(current))
+			}
+			firstRender = false
+			continue
+		}
+
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			return fmt.Errorf("failed to read progress: %w", err)
-		}
 
-		if m.isTTY {
-			if !firstRender {
-				fmt.Fprint(os.Stderr, "\r")
-			}
-			fmt.Fprint(os.Stderr, m.render(current))
-			firstRender = false
-		} else {
-			fmt.Fprintln(os.Stdout, m.renderNoTTY(current))
-		}
+		return fmt.Errorf("failed to read progress: %w", err)
+	}
+
+	if firstRender {
+		return nil
 	}
 
 	if m.isTTY {
 		fmt.Fprintln(os.Stderr)
+	} else {
+		fmt.Fprintln(os.Stdout)
 	}
 
 	return nil
