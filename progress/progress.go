@@ -92,11 +92,6 @@ func (m model) render(current int) string {
 	return bar + suffix
 }
 
-func (m model) renderNoTTY(current int) string {
-	_, percentage := m.calculateProgress(current)
-	return fmt.Sprintf("%3.0f%%", percentage*100)
-}
-
 type ProgressReader struct {
 	reader       io.Reader
 	pendingValue *int
@@ -114,27 +109,28 @@ func (pr *ProgressReader) ReadProgress() (int, error) {
 
 	for {
 		if pr.pendingValue != nil {
-			val := *pr.pendingValue
 			pr.pendingValue = nil
-			return val, io.EOF
+			return 0, io.EOF
 		}
 
 		n, err := pr.reader.Read(singleByte[:])
 		if err != nil {
 			if err == io.EOF {
-				if builder.Len() > 0 {
-					str := strings.TrimSpace(builder.String())
-					builder.Reset()
-					if str != "" {
-						val, parseErr := strconv.Atoi(str)
-						if parseErr == nil {
-							pr.pendingValue = new(int)
-							*pr.pendingValue = 0
-							return val, nil
-						}
-					}
+				if builder.Len() == 0 {
+					return 0, io.EOF
 				}
-				return 0, io.EOF
+				str := strings.TrimSpace(builder.String())
+				builder.Reset()
+				if str == "" {
+					return 0, io.EOF
+				}
+				val, parseErr := strconv.Atoi(str)
+				if parseErr != nil {
+					val = 0
+				}
+				pr.pendingValue = new(int)
+				*pr.pendingValue = 0
+				return val, nil
 			}
 			return 0, err
 		}
@@ -142,25 +138,21 @@ func (pr *ProgressReader) ReadProgress() (int, error) {
 		if n > 0 {
 			b := singleByte[0]
 			if b == '\n' || b == '\r' {
-				if builder.Len() > 0 {
-					return pr.parseAndClearBuilder(&builder)
+				if builder.Len() == 0 {
+					continue
 				}
-			} else {
-				builder.WriteByte(b)
+				str := strings.TrimSpace(builder.String())
+				builder.Reset()
+				if str == "" {
+					continue
+				}
+				val, parseErr := strconv.Atoi(str)
+				if parseErr != nil {
+					val = 0
+				}
+				return val, nil
 			}
+			builder.WriteByte(b)
 		}
 	}
-}
-
-func (pr *ProgressReader) parseAndClearBuilder(builder *strings.Builder) (int, error) {
-	str := strings.TrimSpace(builder.String())
-	builder.Reset()
-	if str == "" {
-		return 0, nil
-	}
-	val, err := strconv.Atoi(str)
-	if err != nil {
-		return 0, nil
-	}
-	return val, nil
 }
