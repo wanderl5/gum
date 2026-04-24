@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/gum/log"
 	"github.com/charmbracelet/gum/man"
 	"github.com/charmbracelet/gum/pager"
+	"github.com/charmbracelet/gum/progress"
 	"github.com/charmbracelet/gum/spin"
 	"github.com/charmbracelet/gum/style"
 	"github.com/charmbracelet/gum/table"
@@ -215,6 +216,17 @@ type Gum struct {
 	// $ gum log --level info "Hello, world!"
 	//
 	Log log.Options `cmd:"" help:"Log messages to output"`
+
+	// Progress provides a shell script interface for rendering progress bars.
+	//
+	// It reads progress values from stdin and renders a horizontal progress bar.
+	// The progress bar will update as values are received.
+	//
+	// For example:
+	//
+	// $ for i in {0..100}; do echo $i; sleep 0.1; done | gum progress --total 100
+	//
+	Progress progress.Options `cmd:"" help:"Render a progress bar"`
 
 	// VersionCheck provides a command that checks if the current gum version
 	// matches a given semantic version constraint.
