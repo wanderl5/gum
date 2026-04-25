@@ -2,8 +2,10 @@ package filter
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
+	"github.com/charmbracelet/bubbles/help"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -55,5 +57,85 @@ func TestByteToChar(t *testing.T) {
 	start, stop := bytePosToVisibleCharPos(str, rng)
 	if got := ansi.Strip(ansi.Cut(stStr, start, stop)); got != expect {
 		t.Errorf("expected %+q, got %+q", expect, got)
+	}
+}
+
+func TestFilterSelectionCountView(t *testing.T) {
+	for name, tt := range map[string]struct {
+		limit             int
+		numSelected       int
+		numFilteringItems int
+		contains          string
+		isEmpty           bool
+	}{
+		"single select - limit 1": {
+			limit:             1,
+			numSelected:       0,
+			numFilteringItems: 5,
+			isEmpty:           true,
+		},
+		"multi select with limit - none selected": {
+			limit:             3,
+			numSelected:       0,
+			numFilteringItems: 5,
+			contains:          "0/3 selected",
+		},
+		"multi select with limit - some selected": {
+			limit:             3,
+			numSelected:       2,
+			numFilteringItems: 5,
+			contains:          "2/3 selected",
+		},
+		"multi select with limit - all selected": {
+			limit:             3,
+			numSelected:       3,
+			numFilteringItems: 5,
+			contains:          "3/3 selected",
+		},
+		"no limit - none selected": {
+			limit:             5,
+			numSelected:       0,
+			numFilteringItems: 5,
+			contains:          "0 selected",
+		},
+		"no limit - some selected": {
+			limit:             5,
+			numSelected:       3,
+			numFilteringItems: 5,
+			contains:          "3 selected",
+		},
+		"no limit - all selected": {
+			limit:             5,
+			numSelected:       5,
+			numFilteringItems: 5,
+			contains:          "5 selected",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			filteringChoices := make([]string, tt.numFilteringItems)
+			for i := range filteringChoices {
+				filteringChoices[i] = string(rune('A' + i))
+			}
+
+			m := model{
+				limit:             tt.limit,
+				numSelected:       tt.numSelected,
+				filteringChoices:  filteringChoices,
+				help:              help.New(),
+			}
+
+			result := m.selectionCountView()
+
+			if tt.isEmpty {
+				if result != "" {
+					t.Errorf("expected empty string, got %q", result)
+				}
+				return
+			}
+
+			if !strings.Contains(result, tt.contains) {
+				t.Errorf("expected result to contain %q, got %q", tt.contains, result)
+			}
+		})
 	}
 }
