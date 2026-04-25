@@ -11,6 +11,7 @@
 package choose
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/help"
@@ -240,6 +241,21 @@ func (m model) deselectAll() model {
 	return m
 }
 
+func (m model) selectionCountView() string {
+	if m.limit <= 1 {
+		return ""
+	}
+
+	var countStr string
+	if m.limit > len(m.items) {
+		countStr = fmt.Sprintf("%d selected", m.numSelected)
+	} else {
+		countStr = fmt.Sprintf("%d/%d selected", m.numSelected, m.limit)
+	}
+
+	return m.help.Styles.FullDesc.Render(countStr + m.help.ShortSeparator)
+}
+
 func (m model) View() string {
 	if m.quitting {
 		return ""
@@ -279,7 +295,12 @@ func (m model) View() string {
 	}
 	parts = append(parts, s.String())
 	if m.showHelp {
-		parts = append(parts, "", m.help.View(m.keymap))
+		selectionCount := m.selectionCountView()
+		if selectionCount != "" {
+			parts = append(parts, "", selectionCount+m.help.View(m.keymap))
+		} else {
+			parts = append(parts, "", m.help.View(m.keymap))
+		}
 	}
 
 	view := lipgloss.JoinVertical(lipgloss.Left, parts...)

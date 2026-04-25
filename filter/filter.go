@@ -11,6 +11,7 @@
 package filter
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/help"
@@ -55,8 +56,8 @@ func defaultKeymap() keymap {
 			key.WithDisabled(),
 		),
 		Toggle: key.NewBinding(
-			key.WithKeys("ctrl+@"),
-			key.WithHelp("ctrl+@", "toggle"),
+			key.WithKeys(" ", "ctrl+@"),
+			key.WithHelp("space", "toggle"),
 			key.WithDisabled(),
 		),
 		ToggleAll: key.NewBinding(
@@ -263,7 +264,26 @@ func (m model) View() string {
 		Render(view)
 }
 
+func (m model) selectionCountView() string {
+	if m.limit <= 1 {
+		return ""
+	}
+
+	var countStr string
+	if m.limit >= len(m.filteringChoices) {
+		countStr = fmt.Sprintf("%d selected", m.numSelected)
+	} else {
+		countStr = fmt.Sprintf("%d/%d selected", m.numSelected, m.limit)
+	}
+
+	return m.help.Styles.FullDesc.Render(countStr + m.help.ShortSeparator)
+}
+
 func (m model) helpView() string {
+	selectionCount := m.selectionCountView()
+	if selectionCount != "" {
+		return "\n\n" + selectionCount + m.help.View(m.keymap)
+	}
 	return "\n\n" + m.help.View(m.keymap)
 }
 
