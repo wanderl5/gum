@@ -11,6 +11,7 @@
 package filter
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/help"
@@ -133,6 +134,7 @@ type model struct {
 	header                string
 	selected              map[string]struct{}
 	limit                 int
+	noLimit               bool
 	numSelected           int
 	indicator             string
 	selectedPrefix        string
@@ -263,7 +265,26 @@ func (m model) View() string {
 		Render(view)
 }
 
+func (m model) selectionCountView() string {
+	if m.limit <= 1 {
+		return ""
+	}
+
+	var countStr string
+	if m.noLimit {
+		countStr = fmt.Sprintf("%d selected", m.numSelected)
+	} else {
+		countStr = fmt.Sprintf("%d/%d selected", m.numSelected, m.limit)
+	}
+
+	return m.help.Styles.FullDesc.Render(countStr + m.help.ShortSeparator)
+}
+
 func (m model) helpView() string {
+	selectionCount := m.selectionCountView()
+	if selectionCount != "" {
+		return "\n\n" + selectionCount + m.help.View(m.keymap)
+	}
 	return "\n\n" + m.help.View(m.keymap)
 }
 
@@ -292,6 +313,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyMsg:
 		km := m.keymap
 		switch {
+		case msg.String() == " " && !m.textinput.Focused():
+			if m.limit == 1 {
+				break
+			}
+			m.ToggleSelection()
 		case key.Matches(msg, km.FocusInSearch):
 			m.textinput.Focus()
 		case key.Matches(msg, km.FocusOutSearch):

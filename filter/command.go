@@ -117,6 +117,7 @@ func (o Options) Run() error {
 		padding:               []int{top, right, bottom, left},
 		selected:              make(map[string]struct{}),
 		limit:                 o.Limit,
+		noLimit:               o.NoLimit,
 		reverse:               o.Reverse,
 		fuzzy:                 o.Fuzzy,
 		sort:                  o.Sort && o.FuzzySort,
