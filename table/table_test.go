@@ -26,7 +26,7 @@ func TestModelSubmittedField(t *testing.T) {
 	}
 }
 
-func TestUpdateSelectSetsSubmitted(t *testing.T) {
+func createTestTable() table.Model {
 	columns := []table.Column{
 		{Title: "Name", Width: 10},
 		{Title: "Age", Width: 4},
@@ -36,14 +36,16 @@ func TestUpdateSelectSetsSubmitted(t *testing.T) {
 		{"Bob", "30"},
 	}
 
-	tbl := table.New(
+	return table.New(
 		table.WithColumns(columns),
 		table.WithRows(rows),
 		table.WithFocused(true),
 	)
+}
 
-	m := model{
-		table:     tbl,
+func createTestModel() model {
+	return model{
+		table:     createTestTable(),
 		selected:  nil,
 		quitting:  false,
 		showHelp:  true,
@@ -53,6 +55,10 @@ func TestUpdateSelectSetsSubmitted(t *testing.T) {
 		padding:   []int{0, 0, 0, 0},
 		submitted: false,
 	}
+}
+
+func TestUpdateSelectSetsSubmittedAndReturnsQuit(t *testing.T) {
+	m := createTestModel()
 
 	enterKey := tea.KeyMsg{Type: tea.KeyEnter}
 	updatedModel, cmd := m.Update(enterKey)
@@ -75,31 +81,8 @@ func TestUpdateSelectSetsSubmitted(t *testing.T) {
 	}
 }
 
-func TestUpdateQuitDoesNotSetSubmitted(t *testing.T) {
-	columns := []table.Column{
-		{Title: "Name", Width: 10},
-	}
-	rows := []table.Row{
-		{"Alice"},
-	}
-
-	tbl := table.New(
-		table.WithColumns(columns),
-		table.WithRows(rows),
-		table.WithFocused(true),
-	)
-
-	m := model{
-		table:     tbl,
-		selected:  nil,
-		quitting:  false,
-		showHelp:  true,
-		hideCount: false,
-		help:      help.New(),
-		keymap:    defaultKeymap(),
-		padding:   []int{0, 0, 0, 0},
-		submitted: false,
-	}
+func TestUpdateQuitDoesNotSetSubmittedAndReturnsQuit(t *testing.T) {
+	m := createTestModel()
 
 	escKey := tea.KeyMsg{Type: tea.KeyEsc}
 	updatedModel, cmd := m.Update(escKey)
@@ -122,34 +105,11 @@ func TestUpdateQuitDoesNotSetSubmitted(t *testing.T) {
 	}
 }
 
-func TestUpdateAbortDoesNotSetSubmitted(t *testing.T) {
-	columns := []table.Column{
-		{Title: "Name", Width: 10},
-	}
-	rows := []table.Row{
-		{"Alice"},
-	}
-
-	tbl := table.New(
-		table.WithColumns(columns),
-		table.WithRows(rows),
-		table.WithFocused(true),
-	)
-
-	m := model{
-		table:     tbl,
-		selected:  nil,
-		quitting:  false,
-		showHelp:  true,
-		hideCount: false,
-		help:      help.New(),
-		keymap:    defaultKeymap(),
-		padding:   []int{0, 0, 0, 0},
-		submitted: false,
-	}
+func TestUpdateAbortDoesNotSetSubmittedAndReturnsInterrupt(t *testing.T) {
+	m := createTestModel()
 
 	ctrlCKey := tea.KeyMsg{Type: tea.KeyCtrlC}
-	updatedModel, _ := m.Update(ctrlCKey)
+	updatedModel, cmd := m.Update(ctrlCKey)
 
 	newModel, ok := updatedModel.(model)
 	if !ok {
@@ -162,6 +122,10 @@ func TestUpdateAbortDoesNotSetSubmitted(t *testing.T) {
 
 	if !newModel.quitting {
 		t.Error("expected quitting to be true after pressing ctrl+c")
+	}
+
+	if cmd == nil {
+		t.Error("expected interrupt command")
 	}
 }
 
@@ -178,5 +142,59 @@ func TestDefaultKeymap(t *testing.T) {
 
 	if km.Abort.Keys() == nil {
 		t.Error("expected Abort keymap to have keys")
+	}
+}
+
+func TestQuitKeysIncludeExpectedKeys(t *testing.T) {
+	km := defaultKeymap()
+
+	quitKeys := km.Quit.Keys()
+	expectedKeys := []string{"esc", "ctrl+q", "q"}
+
+	for _, expected := range expectedKeys {
+		found := false
+		for _, actual := range quitKeys {
+			if actual == expected {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("expected Quit keymap to include %q", expected)
+		}
+	}
+}
+
+func TestAbortKeyIsCtrlC(t *testing.T) {
+	km := defaultKeymap()
+
+	abortKeys := km.Abort.Keys()
+	found := false
+	for _, key := range abortKeys {
+		if key == "ctrl+c" {
+			found = true
+			break
+		}
+	}
+
+	if !found {
+		t.Error("expected Abort keymap to include ctrl+c")
+	}
+}
+
+func TestSelectKeyIsEnter(t *testing.T) {
+	km := defaultKeymap()
+
+	selectKeys := km.Select.Keys()
+	found := false
+	for _, key := range selectKeys {
+		if key == "enter" {
+			found = true
+			break
+		}
+	}
+
+	if !found {
+		t.Error("expected Select keymap to include enter")
 	}
 }

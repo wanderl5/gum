@@ -10,7 +10,7 @@ const StatusTimeout = 124
 const StatusAborted = 130
 
 // StatusCancelled is the exit code for cancelled commands (e.g., esc).
-const StatusCancelled = 1
+const StatusCancelled = 2
 
 // ErrExit is a custom exit error.
 type ErrExit int
