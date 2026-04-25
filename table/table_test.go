@@ -1,6 +1,7 @@
 package table
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/charmbracelet/bubbles/table"
@@ -57,6 +58,16 @@ func createTestModel() model {
 	}
 }
 
+func isSameCmd(a, b tea.Cmd) bool {
+	if a == nil {
+		return b == nil
+	}
+	if b == nil {
+		return false
+	}
+	return reflect.ValueOf(a).Pointer() == reflect.ValueOf(b).Pointer()
+}
+
 func TestUpdateSelectSetsSubmittedAndReturnsQuit(t *testing.T) {
 	m := createTestModel()
 
@@ -76,8 +87,8 @@ func TestUpdateSelectSetsSubmittedAndReturnsQuit(t *testing.T) {
 		t.Error("expected quitting to be true after pressing enter")
 	}
 
-	if cmd == nil {
-		t.Error("expected quit command")
+	if !isSameCmd(cmd, tea.Quit) {
+		t.Error("expected tea.Quit command for enter key")
 	}
 }
 
@@ -100,8 +111,8 @@ func TestUpdateQuitDoesNotSetSubmittedAndReturnsQuit(t *testing.T) {
 		t.Error("expected quitting to be true after pressing esc")
 	}
 
-	if cmd == nil {
-		t.Error("expected quit command")
+	if !isSameCmd(cmd, tea.Quit) {
+		t.Error("expected tea.Quit command for esc key")
 	}
 }
 
@@ -124,8 +135,8 @@ func TestUpdateAbortDoesNotSetSubmittedAndReturnsInterrupt(t *testing.T) {
 		t.Error("expected quitting to be true after pressing ctrl+c")
 	}
 
-	if cmd == nil {
-		t.Error("expected interrupt command")
+	if !isSameCmd(cmd, tea.Interrupt) {
+		t.Error("expected tea.Interrupt command for ctrl+c")
 	}
 }
 
@@ -196,5 +207,31 @@ func TestSelectKeyIsEnter(t *testing.T) {
 
 	if !found {
 		t.Error("expected Select keymap to include enter")
+	}
+}
+
+func TestCmdComparison(t *testing.T) {
+	if !isSameCmd(tea.Quit, tea.Quit) {
+		t.Error("tea.Quit should equal tea.Quit")
+	}
+
+	if !isSameCmd(tea.Interrupt, tea.Interrupt) {
+		t.Error("tea.Interrupt should equal tea.Interrupt")
+	}
+
+	if isSameCmd(tea.Quit, tea.Interrupt) {
+		t.Error("tea.Quit should not equal tea.Interrupt")
+	}
+
+	if isSameCmd(tea.Quit, nil) {
+		t.Error("tea.Quit should not equal nil")
+	}
+
+	if isSameCmd(nil, tea.Quit) {
+		t.Error("nil should not equal tea.Quit")
+	}
+
+	if !isSameCmd(nil, nil) {
+		t.Error("nil should equal nil")
 	}
 }

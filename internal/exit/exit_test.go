@@ -1,6 +1,9 @@
 package exit
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 func TestExitCodesAreDistinct(t *testing.T) {
 	codes := map[int]string{
@@ -65,6 +68,85 @@ func TestErrExit(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.code.Error() != tt.expected {
 				t.Errorf("expected %q, got %q", tt.expected, tt.code.Error())
+			}
+		})
+	}
+}
+
+func TestErrExitImplementsError(t *testing.T) {
+	var err error = ErrExit(StatusCancelled)
+
+	if err == nil {
+		t.Error("ErrExit should implement error interface")
+	}
+
+	_ = err.Error()
+}
+
+func TestErrorsAsWithErrExit(t *testing.T) {
+	originalErr := ErrExit(StatusCancelled)
+	var target ErrExit
+
+	if !errors.As(originalErr, &target) {
+		t.Error("errors.As should recognize ErrExit type")
+	}
+
+	if target != StatusCancelled {
+		t.Errorf("expected target to be %d, got %d", StatusCancelled, target)
+	}
+}
+
+func TestErrorsAsWithDifferentExitCodes(t *testing.T) {
+	testCases := []struct {
+		name string
+		code ErrExit
+	}{
+		{"StatusCancelled", ErrExit(StatusCancelled)},
+		{"StatusAborted", ErrExit(StatusAborted)},
+		{"StatusTimeout", ErrExit(StatusTimeout)},
+		{"Custom code 42", ErrExit(42)},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			var target ErrExit
+			if !errors.As(tc.code, &target) {
+				t.Errorf("errors.As should recognize ErrExit type for %s", tc.name)
+			}
+			if target != tc.code {
+				t.Errorf("expected target to be %d, got %d", tc.code, target)
+			}
+		})
+	}
+}
+
+func TestErrorsAsDoesNotMatchNonErrExit(t *testing.T) {
+	regularErr := errors.New("regular error")
+	var target ErrExit
+
+	if errors.As(regularErr, &target) {
+		t.Error("errors.As should not match regular error as ErrExit")
+	}
+}
+
+func TestErrExitToIntConversion(t *testing.T) {
+	testCases := []struct {
+		name     string
+		code     ErrExit
+		expected int
+	}{
+		{"StatusCancelled", ErrExit(StatusCancelled), StatusCancelled},
+		{"StatusAborted", ErrExit(StatusAborted), StatusAborted},
+		{"StatusTimeout", ErrExit(StatusTimeout), StatusTimeout},
+		{"Success", ErrExit(0), 0},
+		{"GeneralError", ErrExit(1), 1},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			result := int(tc.code)
+			if result != tc.expected {
+				t.Errorf("expected int conversion to be %d, got %d", tc.expected, result)
 			}
 		})
 	}
