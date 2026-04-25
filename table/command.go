@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/bubbles/help"
 	"github.com/charmbracelet/bubbles/table"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/gum/internal/exit"
 	"github.com/charmbracelet/gum/internal/stdin"
 	"github.com/charmbracelet/gum/internal/timeout"
 	"github.com/charmbracelet/gum/style"
@@ -164,6 +165,10 @@ func (o Options) Run() error {
 	}
 
 	m = tm.(model)
+	if !m.submitted {
+		return exit.ErrExit(exit.StatusCancelled)
+	}
+
 	if o.ReturnColumn > 0 && o.ReturnColumn <= len(m.selected) {
 		if err = writer.Write([]string{m.selected[o.ReturnColumn-1]}); err != nil {
 			return fmt.Errorf("failed to write col %d of selected row: %w", o.ReturnColumn, err)

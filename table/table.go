@@ -74,6 +74,7 @@ type model struct {
 	help      help.Model
 	keymap    keymap
 	padding   []int
+	submitted bool
 }
 
 func (m model) Init() tea.Cmd { return nil }
@@ -102,6 +103,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, km.Select):
 			m.selected = m.table.SelectedRow()
 			m.quitting = true
+			m.submitted = true
 			return m, tea.Quit
 		case key.Matches(msg, km.Quit):
 			m.quitting = true
