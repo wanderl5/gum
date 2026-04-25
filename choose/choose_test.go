@@ -109,3 +109,117 @@ func TestSelectionCountView(t *testing.T) {
 		})
 	}
 }
+
+func TestJoinSelectedItems(t *testing.T) {
+	for name, tt := range map[string]struct {
+		items     []item
+		options   map[string]string
+		ordered   bool
+		delimiter string
+	}{
+		"empty selection, newline delimiter": {
+			items: []item{
+				{text: "A", selected: false},
+				{text: "B", selected: false},
+			},
+			options:   map[string]string{"A": "A", "B": "B"},
+			ordered:   false,
+			delimiter: "\n",
+		},
+		"single selected, newline delimiter": {
+			items: []item{
+				{text: "A", selected: true, order: 1},
+				{text: "B", selected: false},
+			},
+			options:   map[string]string{"A": "A", "B": "B"},
+			ordered:   false,
+			delimiter: "\n",
+		},
+		"multiple selected, newline delimiter": {
+			items: []item{
+				{text: "A", selected: true, order: 1},
+				{text: "B", selected: true, order: 2},
+				{text: "C", selected: false},
+			},
+			options:   map[string]string{"A": "A", "B": "B", "C": "C"},
+			ordered:   false,
+			delimiter: "\n",
+		},
+		"multiple selected, comma delimiter": {
+			items: []item{
+				{text: "A", selected: true, order: 1},
+				{text: "B", selected: true, order: 2},
+			},
+			options:   map[string]string{"A": "A", "B": "B"},
+			ordered:   false,
+			delimiter: ",",
+		},
+		"multiple selected, custom delimiter": {
+			items: []item{
+				{text: "A", selected: true, order: 1},
+				{text: "B", selected: true, order: 2},
+			},
+			options:   map[string]string{"A": "A", "B": "B"},
+			ordered:   false,
+			delimiter: " | ",
+		},
+		"with label:value format": {
+			items: []item{
+				{text: "LabelA", selected: true, order: 1},
+				{text: "LabelB", selected: true, order: 2},
+			},
+			options:   map[string]string{"LabelA": "ValueA", "LabelB": "ValueB"},
+			ordered:   false,
+			delimiter: "\n",
+		},
+		"ordered - should respect selection order": {
+			items: []item{
+				{text: "A", selected: true, order: 2},
+				{text: "B", selected: true, order: 1},
+				{text: "C", selected: true, order: 3},
+			},
+			options:   map[string]string{"A": "A", "B": "B", "C": "C"},
+			ordered:   true,
+			delimiter: ",",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			result := joinSelectedItems(tt.items, tt.options, tt.ordered, tt.delimiter)
+
+			var expectedSelected []item
+			for _, item := range tt.items {
+				if item.selected {
+					expectedSelected = append(expectedSelected, item)
+				}
+			}
+
+			if tt.ordered && len(expectedSelected) > 1 {
+				for i := range expectedSelected {
+					for j := i + 1; j < len(expectedSelected); j++ {
+						if expectedSelected[i].order > expectedSelected[j].order {
+							expectedSelected[i], expectedSelected[j] = expectedSelected[j], expectedSelected[i]
+						}
+					}
+				}
+			}
+
+			resultParts := strings.Split(result, tt.delimiter)
+
+			if len(result) == 0 && len(expectedSelected) == 0 {
+				return
+			}
+
+			if len(resultParts) != len(expectedSelected) {
+				t.Errorf("expected %d items, got %d. result: %q",
+					len(expectedSelected), len(resultParts), result)
+			}
+
+			for i, item := range expectedSelected {
+				expectedValue := tt.options[item.text]
+				if i < len(resultParts) && resultParts[i] != expectedValue {
+					t.Errorf("expected item %d to be %q, got %q", i, expectedValue, resultParts[i])
+				}
+			}
+		})
+	}
+}

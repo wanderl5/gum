@@ -233,3 +233,97 @@ func TestToggleSelection(t *testing.T) {
 		})
 	}
 }
+
+func TestShouldToggleOnSpace(t *testing.T) {
+	for name, tt := range map[string]struct {
+		textinputFocused bool
+		limit            int
+		expected         bool
+	}{
+		"focused, limit 1 - should not toggle": {
+			textinputFocused: true,
+			limit:            1,
+			expected:         false,
+		},
+		"focused, limit 3 - should not toggle (search box focused)": {
+			textinputFocused: true,
+			limit:            3,
+			expected:         false,
+		},
+		"not focused, limit 1 - should not toggle (single select)": {
+			textinputFocused: false,
+			limit:            1,
+			expected:         false,
+		},
+		"not focused, limit 3 - should toggle": {
+			textinputFocused: false,
+			limit:            3,
+			expected:         true,
+		},
+		"not focused, no limit (limit=10, 5 items) - should toggle": {
+			textinputFocused: false,
+			limit:            10,
+			expected:         true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			result := shouldToggleOnSpace(tt.textinputFocused, tt.limit)
+			if result != tt.expected {
+				t.Errorf("expected shouldToggleOnSpace(%v, %d) = %v, got %v",
+					tt.textinputFocused, tt.limit, tt.expected, result)
+			}
+		})
+	}
+}
+
+func TestJoinSelected(t *testing.T) {
+	for name, tt := range map[string]struct {
+		selected  map[string]struct{}
+		delimiter string
+	}{
+		"empty selection, newline delimiter": {
+			selected:  map[string]struct{}{},
+			delimiter: "\n",
+		},
+		"single item, newline delimiter": {
+			selected:  map[string]struct{}{"A": {}},
+			delimiter: "\n",
+		},
+		"multiple items, newline delimiter": {
+			selected:  map[string]struct{}{"A": {}, "B": {}, "C": {}},
+			delimiter: "\n",
+		},
+		"multiple items, comma delimiter": {
+			selected:  map[string]struct{}{"A": {}, "B": {}, "C": {}},
+			delimiter: ",",
+		},
+		"multiple items, custom delimiter": {
+			selected:  map[string]struct{}{"A": {}, "B": {}},
+			delimiter: " | ",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			result := joinSelected(tt.selected, tt.delimiter)
+
+			expectedParts := make([]string, 0, len(tt.selected))
+			for k := range tt.selected {
+				expectedParts = append(expectedParts, k)
+			}
+
+			resultParts := strings.Split(result, tt.delimiter)
+
+			if len(resultParts) != len(tt.selected) {
+				t.Errorf("expected %d items, got %d. result: %q",
+					len(tt.selected), len(resultParts), result)
+			}
+
+			for _, part := range resultParts {
+				if part != "" {
+					if _, ok := tt.selected[part]; !ok {
+						t.Errorf("unexpected item %q in result", part)
+					}
+				}
+			}
+		})
+	}
+}

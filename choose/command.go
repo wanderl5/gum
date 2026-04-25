@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/help"
@@ -166,18 +165,6 @@ func (o Options) Run() error {
 	if !m.submitted {
 		return errors.New("nothing selected")
 	}
-	if o.Ordered && o.Limit > 1 {
-		sort.Slice(m.items, func(i, j int) bool {
-			return m.items[i].order < m.items[j].order
-		})
-	}
-
-	var out []string
-	for _, item := range m.items {
-		if item.selected {
-			out = append(out, options[item.text])
-		}
-	}
-	tty.Println(strings.Join(out, o.OutputDelimiter))
+	tty.Println(joinSelectedItems(m.items, options, o.Ordered && o.Limit > 1, o.OutputDelimiter))
 	return nil
 }

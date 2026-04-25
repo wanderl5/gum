@@ -242,6 +242,32 @@ func (m model) deselectAll() model {
 	return m
 }
 
+func joinSelectedItems(items []item, options map[string]string, ordered bool, delimiter string) string {
+	var selectedItems []item
+	for _, item := range items {
+		if item.selected {
+			selectedItems = append(selectedItems, item)
+		}
+	}
+
+	if ordered {
+		for i := range selectedItems {
+			for j := i + 1; j < len(selectedItems); j++ {
+				if selectedItems[i].order > selectedItems[j].order {
+					selectedItems[i], selectedItems[j] = selectedItems[j], selectedItems[i]
+				}
+			}
+		}
+	}
+
+	var out []string
+	for _, item := range selectedItems {
+		out = append(out, options[item.text])
+	}
+
+	return strings.Join(out, delimiter)
+}
+
 func (m model) selectionCountView() string {
 	if m.limit <= 1 {
 		return ""

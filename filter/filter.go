@@ -499,6 +499,18 @@ func (m model) deselectAll() model {
 	return m
 }
 
+func shouldToggleOnSpace(textinputFocused bool, limit int) bool {
+	return !textinputFocused && limit > 1
+}
+
+func joinSelected(selected map[string]struct{}, delimiter string) string {
+	out := make([]string, 0, len(selected))
+	for k := range selected {
+		out = append(out, k)
+	}
+	return strings.Join(out, delimiter)
+}
+
 func matchAll(options []string) []fuzzy.Match {
 	matches := make([]fuzzy.Match, len(options))
 	for i, option := range options {
