@@ -138,6 +138,7 @@ func (o Options) Run() error {
 		cursorPrefix:      o.CursorPrefix,
 		items:             items,
 		limit:             o.Limit,
+		noLimit:           o.NoLimit,
 		paginator:         pager,
 		cursorStyle:       o.CursorStyle.ToLipgloss(),
 		headerStyle:       o.HeaderStyle.ToLipgloss(),

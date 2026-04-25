@@ -56,8 +56,8 @@ func defaultKeymap() keymap {
 			key.WithDisabled(),
 		),
 		Toggle: key.NewBinding(
-			key.WithKeys(" ", "ctrl+@"),
-			key.WithHelp("space", "toggle"),
+			key.WithKeys("ctrl+@"),
+			key.WithHelp("ctrl+@", "toggle"),
 			key.WithDisabled(),
 		),
 		ToggleAll: key.NewBinding(
@@ -134,6 +134,7 @@ type model struct {
 	header                string
 	selected              map[string]struct{}
 	limit                 int
+	noLimit               bool
 	numSelected           int
 	indicator             string
 	selectedPrefix        string
@@ -270,7 +271,7 @@ func (m model) selectionCountView() string {
 	}
 
 	var countStr string
-	if m.limit >= len(m.filteringChoices) {
+	if m.noLimit {
 		countStr = fmt.Sprintf("%d selected", m.numSelected)
 	} else {
 		countStr = fmt.Sprintf("%d/%d selected", m.numSelected, m.limit)
@@ -312,6 +313,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyMsg:
 		km := m.keymap
 		switch {
+		case msg.String() == " " && !m.textinput.Focused():
+			if m.limit == 1 {
+				break
+			}
+			m.ToggleSelection()
 		case key.Matches(msg, km.FocusInSearch):
 			m.textinput.Focus()
 		case key.Matches(msg, km.FocusOutSearch):

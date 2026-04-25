@@ -110,6 +110,7 @@ type model struct {
 	submitted        bool
 	index            int
 	limit            int
+	noLimit          bool
 	numSelected      int
 	currentOrder     int
 	paginator        paginator.Model
@@ -247,7 +248,7 @@ func (m model) selectionCountView() string {
 	}
 
 	var countStr string
-	if m.limit > len(m.items) {
+	if m.noLimit {
 		countStr = fmt.Sprintf("%d selected", m.numSelected)
 	} else {
 		countStr = fmt.Sprintf("%d/%d selected", m.numSelected, m.limit)
