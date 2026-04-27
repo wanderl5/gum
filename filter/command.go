@@ -84,7 +84,11 @@ func (o Options) Run() error {
 	}
 
 	if o.SelectIfOne && len(matches) == 1 {
-		tty.Println(matches[0].Str)
+		outputStr := matches[0].Str
+		if !o.StripANSI {
+			outputStr = choices[outputStr]
+		}
+		tty.Println(outputStr)
 		return nil
 	}
 
