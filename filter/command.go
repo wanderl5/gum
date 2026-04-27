@@ -42,7 +42,7 @@ func (o Options) Run() error {
 		}
 	}
 
-	if len(o.Options) == 0 {
+	if len(o.Options) == 0 && o.Strict {
 		return errors.New("no options provided, see `gum filter --help`")
 	}
 
@@ -121,6 +121,7 @@ func (o Options) Run() error {
 		fuzzy:                 o.Fuzzy,
 		sort:                  o.Sort && o.FuzzySort,
 		strict:                o.Strict,
+		stripANSI:             o.StripANSI,
 		showHelp:              o.ShowHelp,
 		keymap:                km,
 		help:                  help.New(),
@@ -159,7 +160,11 @@ func (o Options) Run() error {
 	if len(m.selected) > 0 {
 		o.checkSelected(m)
 	} else if len(m.matches) > m.cursor && m.cursor >= 0 {
-		tty.Println(m.matches[m.cursor].Str)
+		outputStr := m.matches[m.cursor].Str
+		if !m.stripANSI {
+			outputStr = m.choices[outputStr]
+		}
+		tty.Println(outputStr)
 	}
 
 	return nil
@@ -168,7 +173,11 @@ func (o Options) Run() error {
 func (o Options) checkSelected(m model) {
 	out := make([]string, 0, len(m.selected))
 	for k := range m.selected {
-		out = append(out, k)
+		if o.StripANSI {
+			out = append(out, k)
+		} else {
+			out = append(out, m.choices[k])
+		}
 	}
 	tty.Println(strings.Join(out, o.OutputDelimiter))
 }

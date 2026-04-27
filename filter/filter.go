@@ -154,6 +154,7 @@ type model struct {
 	keymap                keymap
 	help                  help.Model
 	strict                bool
+	stripANSI             bool
 	submitted             bool
 }
 
