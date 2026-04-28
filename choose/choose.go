@@ -256,10 +256,6 @@ func (m model) handleSearchInputChanged(oldValue string, displayItems []item) (m
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var icmd tea.Cmd
 
-	if m.searchable {
-		m.textinput, icmd = m.textinput.Update(msg)
-	}
-
 	displayItems := m.getDisplayItems()
 
 	switch msg := msg.(type) {
@@ -270,28 +266,31 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		km := m.keymap
 		start, end := m.paginator.GetSliceBounds(len(displayItems))
 
-		oldSearchValue := m.textinput.Value()
-
-		isNavigationKey := key.Matches(msg, km.Down) ||
-			key.Matches(msg, km.Up) ||
-			key.Matches(msg, km.Right) ||
-			key.Matches(msg, km.Left) ||
-			key.Matches(msg, km.Home) ||
-			key.Matches(msg, km.End) ||
-			key.Matches(msg, km.Toggle) ||
-			key.Matches(msg, km.ToggleAll)
-
 		if m.searchable && m.textinput.Focused() {
+			shouldPassToTextinput := false
+			oldSearchValue := m.textinput.Value()
+
+			isKeyDown := msg.Type == tea.KeyDown
+			isKeyUp := msg.Type == tea.KeyUp
+			isKeyRight := msg.Type == tea.KeyRight
+			isKeyLeft := msg.Type == tea.KeyLeft
+			isKeyHome := msg.Type == tea.KeyHome
+			isKeyEnd := msg.Type == tea.KeyEnd
+			isKeySpace := msg.Type == tea.KeySpace
+			isKeyTab := msg.Type == tea.KeyTab
+			isKeyEnter := msg.Type == tea.KeyEnter
+			isKeyEsc := msg.Type == tea.KeyEsc
+			isCtrlA := msg.Type == tea.KeyCtrlA
+			isKeyX := msg.Type == tea.KeyRunes && len(msg.Runes) == 1 && (msg.Runes[0] == 'x' || msg.Runes[0] == 'X')
+			isKeyCtrlC := msg.Type == tea.KeyCtrlC
+
 			switch {
-			case key.Matches(msg, km.FocusOutSearch):
+			case isKeyEsc:
 				m.textinput.Blur()
-			case key.Matches(msg, km.Quit):
-				m.quitting = true
-				return m, tea.Quit
-			case key.Matches(msg, km.Abort):
+			case isKeyCtrlC:
 				m.quitting = true
 				return m, tea.Interrupt
-			case key.Matches(msg, km.Submit):
+			case isKeyEnter:
 				m.quitting = true
 				if m.limit <= 1 && m.numSelected < 1 && len(displayItems) > 0 {
 					actualIdx := m.getActualIndex(m.index)
@@ -299,24 +298,29 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.submitted = true
 				return m, tea.Quit
-			case key.Matches(msg, km.Down):
+			case isKeyDown:
 				m = m.navigateDown(displayItems, start, end)
-			case key.Matches(msg, km.Up):
+			case isKeyUp:
 				m = m.navigateUp(displayItems, start, end)
-			case key.Matches(msg, km.Right):
+			case isKeyRight:
 				m = m.navigateRight(displayItems)
-			case key.Matches(msg, km.Left):
+			case isKeyLeft:
 				m = m.navigateLeft(displayItems)
-			case key.Matches(msg, km.End):
+			case isKeyEnd:
 				m = m.navigateEnd(displayItems)
-			case key.Matches(msg, km.Home):
+			case isKeyHome:
 				m = m.navigateHome()
-			case key.Matches(msg, km.Toggle):
+			case isKeySpace || isKeyTab || isKeyX:
 				m = m.doToggle(displayItems)
-			case key.Matches(msg, km.ToggleAll):
+			case isCtrlA:
 				m = m.doToggleAll(displayItems)
 			default:
-				if !isNavigationKey {
+				shouldPassToTextinput = true
+			}
+
+			if shouldPassToTextinput {
+				m.textinput, icmd = m.textinput.Update(msg)
+				if m.textinput.Value() != oldSearchValue {
 					m, displayItems = m.handleSearchInputChanged(oldSearchValue, displayItems)
 				}
 			}
