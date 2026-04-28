@@ -565,3 +565,202 @@ func TestMaintainsSelectionOutsideFilter(t *testing.T) {
 		t.Error("Apple and Blueberry should remain selected")
 	}
 }
+
+func typeChar(m model, char rune) model {
+	msg := tea.KeyMsg{
+		Type:  tea.KeyRunes,
+		Runes: []rune{char},
+		Alt:   false,
+	}
+	modelAny, _ := m.Update(msg)
+	return modelAny.(model)
+}
+
+func TestSearchableInputCharNotTriggerToggleAll(t *testing.T) {
+	items := []string{"Apple", "Blueberry", "Cherry", "Date"}
+	m := setupTestModel(true, items, 10)
+
+	if m.numSelected != 0 {
+		t.Errorf("expected 0 selected initially, got %d", m.numSelected)
+	}
+
+	m = typeChar(m, 'a')
+
+	if m.textinput.Value() != "a" {
+		t.Errorf("expected textinput value 'a', got '%s'", m.textinput.Value())
+	}
+	if m.numSelected != 0 {
+		t.Errorf("typing 'a' should not trigger ToggleAll, got %d selected", m.numSelected)
+	}
+
+	filtered := m.getDisplayItems()
+	if len(filtered) != 2 || filtered[0].text != "Apple" || filtered[1].text != "Date" {
+		t.Errorf("expected filtered [Apple, Date], got %v", filtered)
+	}
+
+	m = typeChar(m, 'A')
+	if m.textinput.Value() != "aA" {
+		t.Errorf("expected textinput value 'aA', got '%s'", m.textinput.Value())
+	}
+	if m.numSelected != 0 {
+		t.Errorf("typing 'A' should not trigger ToggleAll, got %d selected", m.numSelected)
+	}
+}
+
+func TestSearchableSpaceTriggersToggleNotInput(t *testing.T) {
+	items := []string{"Apple", "Blueberry", "Cherry", "Date"}
+	m := setupTestModel(true, items, 10)
+
+	m = applySearchFilter(m, "a")
+
+	displayItems := m.getDisplayItems()
+	if len(displayItems) != 2 {
+		t.Errorf("expected 2 matches, got %d", len(displayItems))
+	}
+
+	oldValue := m.textinput.Value()
+
+	msgSpace := tea.KeyMsg{Type: tea.KeySpace}
+	modelAny, _ := m.Update(msgSpace)
+	m = modelAny.(model)
+
+	if m.textinput.Value() != oldValue {
+		t.Errorf("space should not change textinput value, got '%s' (expected '%s')", m.textinput.Value(), oldValue)
+	}
+
+	actualIdx := m.getActualIndex(m.index)
+	if !m.items[actualIdx].selected {
+		t.Error("space should trigger toggle, Apple should be selected")
+	}
+	if m.numSelected != 1 {
+		t.Errorf("expected 1 selected, got %d", m.numSelected)
+	}
+}
+
+func TestSearchableXTriggersToggleNotInput(t *testing.T) {
+	items := []string{"Apple", "Blueberry", "Cherry", "Date"}
+	m := setupTestModel(true, items, 10)
+
+	m = applySearchFilter(m, "a")
+
+	oldValue := m.textinput.Value()
+
+	msgX := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'x'}}
+	modelAny, _ := m.Update(msgX)
+	m = modelAny.(model)
+
+	if m.textinput.Value() != oldValue {
+		t.Errorf("x should not change textinput value, got '%s' (expected '%s')", m.textinput.Value(), oldValue)
+	}
+
+	actualIdx := m.getActualIndex(m.index)
+	if !m.items[actualIdx].selected {
+		t.Error("x should trigger toggle, Apple should be selected")
+	}
+	if m.numSelected != 1 {
+		t.Errorf("expected 1 selected, got %d", m.numSelected)
+	}
+}
+
+func TestSearchableFullWorkflow(t *testing.T) {
+	items := []string{"Apple", "Blueberry", "Cherry", "Date", "Grape"}
+	m := setupTestModel(true, items, 10)
+
+	if !m.textinput.Focused() {
+		t.Error("textinput should be focused initially")
+	}
+
+	m = typeChar(m, 'a')
+	if m.textinput.Value() != "a" {
+		t.Errorf("expected 'a' in input, got '%s'", m.textinput.Value())
+	}
+
+	filtered := m.getDisplayItems()
+	if len(filtered) != 3 || filtered[0].text != "Apple" || filtered[1].text != "Date" || filtered[2].text != "Grape" {
+		t.Errorf("expected [Apple, Date, Grape], got %v", filtered)
+	}
+	if m.numSelected != 0 {
+		t.Errorf("typing 'a' should not select anything, got %d", m.numSelected)
+	}
+
+	msgDown := tea.KeyMsg{Type: tea.KeyDown}
+	modelAny, _ := m.Update(msgDown)
+	m = modelAny.(model)
+	if m.index != 1 {
+		t.Errorf("expected index=1 after Down, got %d", m.index)
+	}
+	if !m.textinput.Focused() {
+		t.Error("textinput should still be focused after Down")
+	}
+
+	msgSpace := tea.KeyMsg{Type: tea.KeySpace}
+	modelAny, _ = m.Update(msgSpace)
+	m = modelAny.(model)
+
+	actualIdx := m.getActualIndex(m.index)
+	if !m.items[actualIdx].selected {
+		t.Error("Date should be selected after space")
+	}
+	if m.numSelected != 1 {
+		t.Errorf("expected 1 selected, got %d", m.numSelected)
+	}
+
+	msgCtrlA := tea.KeyMsg{Type: tea.KeyCtrlA}
+	modelAny, _ = m.Update(msgCtrlA)
+	m = modelAny.(model)
+
+	if m.numSelected != 3 {
+		t.Errorf("expected 3 selected after Ctrl+A, got %d", m.numSelected)
+	}
+	if !m.items[0].selected || !m.items[3].selected || !m.items[4].selected {
+		t.Error("Apple, Date, Grape should all be selected")
+	}
+
+	msgEnter := tea.KeyMsg{Type: tea.KeyEnter}
+	modelAny, _ = m.Update(msgEnter)
+	m = modelAny.(model)
+
+	if !m.quitting {
+		t.Error("model should be quitting after Enter")
+	}
+	if !m.submitted {
+		t.Error("model should be submitted after Enter")
+	}
+}
+
+func TestSearchableSubmitSingleSelect(t *testing.T) {
+	items := []string{"Apple", "Blueberry", "Cherry"}
+	m := setupTestModel(true, items, 5)
+	m.limit = 1
+
+	m = typeChar(m, 'b')
+	m = typeChar(m, 'l')
+	m = typeChar(m, 'u')
+
+	if m.textinput.Value() != "blu" {
+		t.Errorf("expected 'blu' in input, got '%s'", m.textinput.Value())
+	}
+
+	filtered := m.getDisplayItems()
+	if len(filtered) != 1 || filtered[0].text != "Blueberry" {
+		t.Errorf("expected [Blueberry], got %v", filtered)
+	}
+	if m.index != 0 {
+		t.Errorf("expected index=0, got %d", m.index)
+	}
+	if m.numSelected != 0 {
+		t.Errorf("expected 0 selected, got %d", m.numSelected)
+	}
+
+	msgEnter := tea.KeyMsg{Type: tea.KeyEnter}
+	modelAny, _ := m.Update(msgEnter)
+	m = modelAny.(model)
+
+	if !m.submitted {
+		t.Error("should be submitted")
+	}
+	actualIdx := m.getActualIndex(0)
+	if !m.items[actualIdx].selected {
+		t.Error("Blueberry should be selected on submit")
+	}
+}
