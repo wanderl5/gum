@@ -10,6 +10,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/help"
 	"github.com/charmbracelet/bubbles/paginator"
+	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/gum/internal/stdin"
 	"github.com/charmbracelet/gum/internal/timeout"
@@ -126,6 +127,18 @@ func (o Options) Run() error {
 		km.ToggleAll.SetEnabled(true)
 	}
 
+	var ti textinput.Model
+	if o.Searchable {
+		ti = textinput.New()
+		ti.Prompt = o.SearchPrompt
+		ti.PromptStyle = o.SearchPromptStyle.ToLipgloss()
+		ti.Placeholder = o.SearchPlaceholder
+		ti.PlaceholderStyle = o.SearchPlaceholderStyle.ToLipgloss()
+		ti.TextStyle = o.SearchTextStyle.ToLipgloss()
+		ti.Focus()
+		km.FocusInSearch.SetEnabled(false)
+	}
+
 	m := model{
 		index:             startingIndex,
 		currentOrder:      currentOrder,
@@ -147,6 +160,9 @@ func (o Options) Run() error {
 		showHelp:          o.ShowHelp,
 		help:              help.New(),
 		keymap:            km,
+		searchable:        o.Searchable,
+		textinput:         ti,
+		searchMatchStyle:  o.SearchMatchStyle.ToLipgloss(),
 	}
 
 	ctx, cancel := timeout.Context(o.Timeout)
