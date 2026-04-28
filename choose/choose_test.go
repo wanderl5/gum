@@ -4,7 +4,9 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/charmbracelet/bubbles/paginator"
 	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
 )
 
 func TestMatchedRanges(t *testing.T) {
@@ -261,6 +263,9 @@ func TestDeselectAllWithFilter(t *testing.T) {
 	if m.items[3].selected {
 		t.Error("Date should be deselected (in filter)")
 	}
+	if m.numSelected != 2 {
+		t.Errorf("expected numSelected=2 (Apple and Cherry remaining), got %d", m.numSelected)
+	}
 }
 
 func TestSelectAllWithoutFilter(t *testing.T) {
@@ -284,5 +289,279 @@ func TestSelectAllWithoutFilter(t *testing.T) {
 	}
 	if m.numSelected != 3 {
 		t.Errorf("expected 3 selected, got %d", m.numSelected)
+	}
+}
+
+func setupTestModel(searchable bool, items []string, height int) model {
+	itemList := make([]item, len(items))
+	for i, text := range items {
+		itemList[i] = item{text: text, selected: false, order: 0}
+	}
+
+	km := defaultKeymap()
+	km.Toggle.SetEnabled(true)
+	km.ToggleAll.SetEnabled(true)
+
+	ti := textinput.New()
+	if searchable {
+		ti.Focus()
+		km.FocusInSearch.SetEnabled(false)
+	}
+
+	pager := paginator.New()
+	pager.SetTotalPages((len(itemList) + height - 1) / height)
+	pager.PerPage = height
+	pager.Type = paginator.Dots
+	pager.KeyMap = paginator.KeyMap{}
+
+	return model{
+		searchable:      searchable,
+		textinput:       ti,
+		items:           itemList,
+		filteredIndices: nil,
+		index:           0,
+		limit:           10,
+		numSelected:     0,
+		currentOrder:    0,
+		height:          height,
+		paginator:       pager,
+		keymap:          km,
+	}
+}
+
+func applySearchFilter(m model, searchText string) model {
+	m.textinput.SetValue(searchText)
+	m.filterItems()
+
+	displayItems := m.getDisplayItems()
+	m.paginator.SetTotalPages((len(displayItems) + m.height - 1) / m.height)
+	m.paginator.Page = 0
+	m.index = 0
+
+	return m
+}
+
+func TestSearchableNavigationWhileInputFocused(t *testing.T) {
+	items := []string{"Apple", "Blueberry", "Cherry", "Date", "Grape", "Fig"}
+	m := setupTestModel(true, items, 10)
+
+	if m.index != 0 {
+		t.Errorf("expected index=0, got %d", m.index)
+	}
+
+	m = applySearchFilter(m, "a")
+	if len(m.filteredIndices) != 3 {
+		t.Errorf("expected 3 matches for 'a' (Apple, Date, Grape), got %d", len(m.filteredIndices))
+	}
+
+	displayItems := m.getDisplayItems()
+	if displayItems[0].text != "Apple" || displayItems[1].text != "Date" || displayItems[2].text != "Grape" {
+		t.Errorf("expected [Apple, Date, Grape], got %v", displayItems)
+	}
+
+	msgDown := tea.KeyMsg{Type: tea.KeyDown}
+	modelAny, _ := m.Update(msgDown)
+	m = modelAny.(model)
+	if m.index != 1 {
+		t.Errorf("expected index=1 after Down, got %d", m.index)
+	}
+	if !m.textinput.Focused() {
+		t.Error("textinput should still be focused after Down")
+	}
+
+	modelAny, _ = m.Update(msgDown)
+	m = modelAny.(model)
+	if m.index != 2 {
+		t.Errorf("expected index=2 after Down, got %d", m.index)
+	}
+
+	msgUp := tea.KeyMsg{Type: tea.KeyUp}
+	modelAny, _ = m.Update(msgUp)
+	m = modelAny.(model)
+	if m.index != 1 {
+		t.Errorf("expected index=1 after Up, got %d", m.index)
+	}
+}
+
+func TestSearchableToggleWhileInputFocused(t *testing.T) {
+	items := []string{"Apple", "Blueberry", "Cherry", "Date"}
+	m := setupTestModel(true, items, 10)
+
+	m = applySearchFilter(m, "a")
+	if len(m.filteredIndices) != 2 {
+		t.Errorf("expected 2 matches for 'a' (Apple, Date), got %d", len(m.filteredIndices))
+	}
+
+	displayItems := m.getDisplayItems()
+	if displayItems[0].text != "Apple" || displayItems[1].text != "Date" {
+		t.Errorf("expected [Apple, Date], got %v", displayItems)
+	}
+
+	msgSpace := tea.KeyMsg{Type: tea.KeySpace}
+	modelAny, _ := m.Update(msgSpace)
+	m = modelAny.(model)
+
+	actualIdx := m.getActualIndex(m.index)
+	if !m.items[actualIdx].selected {
+		t.Error("Apple should be selected after toggle")
+	}
+	if m.numSelected != 1 {
+		t.Errorf("expected numSelected=1, got %d", m.numSelected)
+	}
+
+	msgDown := tea.KeyMsg{Type: tea.KeyDown}
+	modelAny, _ = m.Update(msgDown)
+	m = modelAny.(model)
+	if m.index != 1 {
+		t.Errorf("expected index=1, got %d", m.index)
+	}
+
+	modelAny, _ = m.Update(msgSpace)
+	m = modelAny.(model)
+	actualIdx2 := m.getActualIndex(m.index)
+	if !m.items[actualIdx2].selected {
+		t.Error("Date should be selected after toggle")
+	}
+	if m.numSelected != 2 {
+		t.Errorf("expected numSelected=2, got %d", m.numSelected)
+	}
+}
+
+func TestSearchableEscBlursInput(t *testing.T) {
+	items := []string{"Apple", "Blueberry", "Cherry"}
+	m := setupTestModel(true, items, 10)
+
+	if !m.textinput.Focused() {
+		t.Error("textinput should be focused initially")
+	}
+
+	m = applySearchFilter(m, "app")
+	if len(m.filteredIndices) != 1 {
+		t.Errorf("expected 1 match for 'app', got %d", len(m.filteredIndices))
+	}
+
+	msgEsc := tea.KeyMsg{Type: tea.KeyEsc}
+	modelAny, _ := m.Update(msgEsc)
+	m = modelAny.(model)
+
+	if m.textinput.Focused() {
+		t.Error("textinput should be blurred after Esc")
+	}
+	if m.textinput.Value() != "app" {
+		t.Errorf("search text should be preserved after Esc, got '%s'", m.textinput.Value())
+	}
+	if m.filteredIndices == nil || len(m.filteredIndices) != 1 {
+		t.Error("filter results should be preserved after Esc")
+	}
+}
+
+func TestSearchableEscWithEmptyInput(t *testing.T) {
+	items := []string{"Apple", "Blueberry", "Cherry"}
+	m := setupTestModel(true, items, 10)
+
+	m = applySearchFilter(m, "")
+
+	msgEsc := tea.KeyMsg{Type: tea.KeyEsc}
+	modelAny, _ := m.Update(msgEsc)
+	m = modelAny.(model)
+
+	if m.textinput.Focused() {
+		t.Error("textinput should be blurred after Esc with empty input")
+	}
+}
+
+func TestSearchableToggleAllWhileInputFocused(t *testing.T) {
+	items := []string{"Apple", "Blueberry", "Cherry", "Date", "Elderberry"}
+	m := setupTestModel(true, items, 10)
+
+	m = applySearchFilter(m, "a")
+
+	displayItems := m.getDisplayItems()
+	if len(displayItems) != 2 {
+		t.Errorf("expected 2 matches for 'a' (Apple, Date), got %d", len(displayItems))
+	}
+
+	msgCtrlA := tea.KeyMsg{Type: tea.KeyCtrlA}
+	modelAny, _ := m.Update(msgCtrlA)
+	m = modelAny.(model)
+
+	if m.numSelected != 2 {
+		t.Errorf("expected 2 selected after ToggleAll, got %d", m.numSelected)
+	}
+	if !m.items[0].selected || !m.items[3].selected {
+		t.Error("all filtered items should be selected")
+	}
+	if m.items[1].selected || m.items[2].selected || m.items[4].selected {
+		t.Error("non-filtered items should NOT be selected")
+	}
+
+	modelAny, _ = m.Update(msgCtrlA)
+	m = modelAny.(model)
+	if m.numSelected != 0 {
+		t.Errorf("expected 0 selected after second ToggleAll, got %d", m.numSelected)
+	}
+}
+
+func TestMaintainsSelectionOutsideFilter(t *testing.T) {
+	items := []string{"Apple", "Blueberry", "Cherry", "Date"}
+	m := setupTestModel(true, items, 10)
+
+	m = applySearchFilter(m, "")
+
+	msgSpace := tea.KeyMsg{Type: tea.KeySpace}
+	modelAny, _ := m.Update(msgSpace)
+	m = modelAny.(model)
+	if m.numSelected != 1 {
+		t.Errorf("expected 1 selected, got %d", m.numSelected)
+	}
+
+	msgDown := tea.KeyMsg{Type: tea.KeyDown}
+	modelAny, _ = m.Update(msgDown)
+	m = modelAny.(model)
+	modelAny, _ = m.Update(msgSpace)
+	m = modelAny.(model)
+	if m.numSelected != 2 {
+		t.Errorf("expected 2 selected, got %d", m.numSelected)
+	}
+
+	if !m.textinput.Focused() {
+		m.textinput.Focus()
+	}
+	m = applySearchFilter(m, "c")
+
+	displayItems := m.getDisplayItems()
+	if len(displayItems) != 1 || displayItems[0].text != "Cherry" {
+		t.Errorf("expected [Cherry], got %v", displayItems)
+	}
+
+	actualIdx := m.getActualIndex(m.index)
+	if m.items[actualIdx].selected {
+		t.Error("Cherry should not be selected initially")
+	}
+	if m.numSelected != 2 {
+		t.Errorf("numSelected should remain 2 (Apple and Blueberry), got %d", m.numSelected)
+	}
+
+	msgCtrlA := tea.KeyMsg{Type: tea.KeyCtrlA}
+	modelAny, _ = m.Update(msgCtrlA)
+	m = modelAny.(model)
+
+	if m.numSelected != 3 {
+		t.Errorf("expected numSelected=3 (Apple, Blueberry, Cherry), got %d", m.numSelected)
+	}
+	if !m.items[2].selected {
+		t.Error("Cherry should be selected")
+	}
+
+	modelAny, _ = m.Update(msgCtrlA)
+	m = modelAny.(model)
+	if m.numSelected != 2 {
+		t.Errorf("expected numSelected=2 (Apple and Blueberry only), got %d", m.numSelected)
+	}
+	if m.items[2].selected {
+		t.Error("Cherry should be deselected")
+	}
+	if !m.items[0].selected || !m.items[1].selected {
+		t.Error("Apple and Blueberry should remain selected")
 	}
 }

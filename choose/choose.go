@@ -154,8 +154,107 @@ func (m model) Init() tea.Cmd {
 	return nil
 }
 
+func (m model) navigateDown(displayItems []item, start, end int) model {
+	m.index++
+	if m.index >= len(displayItems) {
+		m.index = 0
+		m.paginator.Page = 0
+	}
+	if m.index >= end {
+		m.paginator.NextPage()
+	}
+	return m
+}
+
+func (m model) navigateUp(displayItems []item, start, end int) model {
+	m.index--
+	if m.index < 0 {
+		m.index = len(displayItems) - 1
+		m.paginator.Page = m.paginator.TotalPages - 1
+	}
+	if m.index < start {
+		m.paginator.PrevPage()
+	}
+	return m
+}
+
+func (m model) navigateRight(displayItems []item) model {
+	m.index = ordered.Clamp(m.index+m.height, 0, max(0, len(displayItems)-1))
+	m.paginator.NextPage()
+	return m
+}
+
+func (m model) navigateLeft(displayItems []item) model {
+	m.index = ordered.Clamp(m.index-m.height, 0, max(0, len(displayItems)-1))
+	m.paginator.PrevPage()
+	return m
+}
+
+func (m model) navigateEnd(displayItems []item) model {
+	m.index = max(0, len(displayItems)-1)
+	m.paginator.Page = m.paginator.TotalPages - 1
+	return m
+}
+
+func (m model) navigateHome() model {
+	m.index = 0
+	m.paginator.Page = 0
+	return m
+}
+
+func (m model) doToggle(displayItems []item) model {
+	if m.limit == 1 {
+		return m
+	}
+	if len(displayItems) == 0 {
+		return m
+	}
+	actualIdx := m.getActualIndex(m.index)
+	if m.items[actualIdx].selected {
+		m.items[actualIdx].selected = false
+		m.numSelected--
+	} else if m.numSelected < m.limit {
+		m.items[actualIdx].selected = true
+		m.items[actualIdx].order = m.currentOrder
+		m.numSelected++
+		m.currentOrder++
+	}
+	return m
+}
+
+func (m model) doToggleAll(displayItems []item) model {
+	if m.limit <= 1 {
+		return m
+	}
+
+	allDisplayedSelected := true
+	for i := range displayItems {
+		actualIdx := m.getActualIndex(i)
+		if !m.items[actualIdx].selected {
+			allDisplayedSelected = false
+			break
+		}
+	}
+
+	if allDisplayedSelected {
+		return m.deselectAll()
+	}
+	return m.selectAll()
+}
+
+func (m model) handleSearchInputChanged(oldValue string, displayItems []item) (model, []item) {
+	m.filterItems()
+	newDisplayItems := m.getDisplayItems()
+	if oldValue != m.textinput.Value() || len(newDisplayItems) != len(displayItems) {
+		m.paginator.SetTotalPages((len(newDisplayItems) + m.height - 1) / m.height)
+		m.paginator.Page = 0
+		m.index = 0
+	}
+	return m, newDisplayItems
+}
+
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	var cmd, icmd tea.Cmd
+	var icmd tea.Cmd
 
 	if m.searchable {
 		m.textinput, icmd = m.textinput.Update(msg)
@@ -171,17 +270,24 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		km := m.keymap
 		start, end := m.paginator.GetSliceBounds(len(displayItems))
 
+		oldSearchValue := m.textinput.Value()
+
+		isNavigationKey := key.Matches(msg, km.Down) ||
+			key.Matches(msg, km.Up) ||
+			key.Matches(msg, km.Right) ||
+			key.Matches(msg, km.Left) ||
+			key.Matches(msg, km.Home) ||
+			key.Matches(msg, km.End) ||
+			key.Matches(msg, km.Toggle) ||
+			key.Matches(msg, km.ToggleAll)
+
 		if m.searchable && m.textinput.Focused() {
 			switch {
 			case key.Matches(msg, km.FocusOutSearch):
-				if m.textinput.Value() == "" {
-					m.textinput.Blur()
-				} else {
-					m.textinput.SetValue("")
-					m.filterItems()
-					m.paginator.SetTotalPages((len(m.getDisplayItems()) + m.height - 1) / m.height)
-					m.index = ordered.Clamp(m.index, 0, len(m.getDisplayItems())-1)
-				}
+				m.textinput.Blur()
+			case key.Matches(msg, km.Quit):
+				m.quitting = true
+				return m, tea.Quit
 			case key.Matches(msg, km.Abort):
 				m.quitting = true
 				return m, tea.Interrupt
@@ -193,17 +299,26 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.submitted = true
 				return m, tea.Quit
-			case key.Matches(msg, km.Down, km.Up, km.Right, km.Left, km.Home, km.End):
+			case key.Matches(msg, km.Down):
+				m = m.navigateDown(displayItems, start, end)
+			case key.Matches(msg, km.Up):
+				m = m.navigateUp(displayItems, start, end)
+			case key.Matches(msg, km.Right):
+				m = m.navigateRight(displayItems)
+			case key.Matches(msg, km.Left):
+				m = m.navigateLeft(displayItems)
+			case key.Matches(msg, km.End):
+				m = m.navigateEnd(displayItems)
+			case key.Matches(msg, km.Home):
+				m = m.navigateHome()
+			case key.Matches(msg, km.Toggle):
+				m = m.doToggle(displayItems)
+			case key.Matches(msg, km.ToggleAll):
+				m = m.doToggleAll(displayItems)
 			default:
-				oldValue := m.textinput.Value()
-				m.filterItems()
-				newDisplayItems := m.getDisplayItems()
-				if oldValue != m.textinput.Value() || len(newDisplayItems) != len(displayItems) {
-					m.paginator.SetTotalPages((len(newDisplayItems) + m.height - 1) / m.height)
-					m.paginator.Page = 0
-					m.index = 0
+				if !isNavigationKey {
+					m, displayItems = m.handleSearchInputChanged(oldSearchValue, displayItems)
 				}
-				displayItems = newDisplayItems
 			}
 		} else {
 			switch {
@@ -212,44 +327,19 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.textinput.Focus()
 				}
 			case key.Matches(msg, km.Down):
-				m.index++
-				if m.index >= len(displayItems) {
-					m.index = 0
-					m.paginator.Page = 0
-				}
-				if m.index >= end {
-					m.paginator.NextPage()
-				}
+				m = m.navigateDown(displayItems, start, end)
 			case key.Matches(msg, km.Up):
-				m.index--
-				if m.index < 0 {
-					m.index = len(displayItems) - 1
-					m.paginator.Page = m.paginator.TotalPages - 1
-				}
-				if m.index < start {
-					m.paginator.PrevPage()
-				}
+				m = m.navigateUp(displayItems, start, end)
 			case key.Matches(msg, km.Right):
-				m.index = ordered.Clamp(m.index+m.height, 0, max(0, len(displayItems)-1))
-				m.paginator.NextPage()
+				m = m.navigateRight(displayItems)
 			case key.Matches(msg, km.Left):
-				m.index = ordered.Clamp(m.index-m.height, 0, max(0, len(displayItems)-1))
-				m.paginator.PrevPage()
+				m = m.navigateLeft(displayItems)
 			case key.Matches(msg, km.End):
-				m.index = max(0, len(displayItems)-1)
-				m.paginator.Page = m.paginator.TotalPages - 1
+				m = m.navigateEnd(displayItems)
 			case key.Matches(msg, km.Home):
-				m.index = 0
-				m.paginator.Page = 0
+				m = m.navigateHome()
 			case key.Matches(msg, km.ToggleAll):
-				if m.limit <= 1 {
-					break
-				}
-				if m.numSelected < len(displayItems) && m.numSelected < m.limit {
-					m = m.selectAll()
-				} else {
-					m = m.deselectAll()
-				}
+				m = m.doToggleAll(displayItems)
 			case key.Matches(msg, km.Quit):
 				m.quitting = true
 				return m, tea.Quit
@@ -257,22 +347,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.quitting = true
 				return m, tea.Interrupt
 			case key.Matches(msg, km.Toggle):
-				if m.limit == 1 {
-					break
-				}
-				if len(displayItems) == 0 {
-					break
-				}
-				actualIdx := m.getActualIndex(m.index)
-				if m.items[actualIdx].selected {
-					m.items[actualIdx].selected = false
-					m.numSelected--
-				} else if m.numSelected < m.limit {
-					m.items[actualIdx].selected = true
-					m.items[actualIdx].order = m.currentOrder
-					m.numSelected++
-					m.currentOrder++
-				}
+				m = m.doToggle(displayItems)
 			case key.Matches(msg, km.Submit):
 				m.quitting = true
 				if m.limit <= 1 && m.numSelected < 1 && len(displayItems) > 0 {
@@ -293,7 +368,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var pcmd tea.Cmd
 	m.paginator, pcmd = m.paginator.Update(msg)
 
-	return m, tea.Batch(cmd, icmd, pcmd)
+	return m, tea.Batch(icmd, pcmd)
 }
 
 func (m model) selectAll() model {
@@ -318,11 +393,12 @@ func (m model) deselectAll() model {
 	displayItems := m.getDisplayItems()
 	for displayIdx := range displayItems {
 		actualIdx := m.getActualIndex(displayIdx)
-		m.items[actualIdx].selected = false
-		m.items[actualIdx].order = 0
+		if m.items[actualIdx].selected {
+			m.items[actualIdx].selected = false
+			m.items[actualIdx].order = 0
+			m.numSelected--
+		}
 	}
-	m.numSelected = 0
-	m.currentOrder = 0
 	return m
 }
 
