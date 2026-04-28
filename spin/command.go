@@ -32,6 +32,7 @@ func (o Options) Run() error {
 		showError:  o.ShowError,
 		isTTY:      isErrTTY,
 		padding:    []int{top, right, bottom, left},
+		state:      &spinState{},
 	}
 
 	ctx, cancel := timeout.Context(o.Timeout)

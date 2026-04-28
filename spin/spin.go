@@ -30,6 +30,13 @@ import (
 	"github.com/charmbracelet/x/xpty"
 )
 
+type spinState struct {
+	executing *exec.Cmd
+	bothbuf   bytes.Buffer
+	outbuf    bytes.Buffer
+	errbuf    bytes.Buffer
+}
+
 type model struct {
 	spinner    spinner.Model
 	title      string
@@ -46,15 +53,8 @@ type model struct {
 	showStderr bool
 	showError  bool
 	err        error
+	state      *spinState
 }
-
-var (
-	bothbuf bytes.Buffer
-	outbuf  bytes.Buffer
-	errbuf  bytes.Buffer
-
-	executing *exec.Cmd
-)
 
 type errorMsg error
 
@@ -65,15 +65,15 @@ type finishCommandMsg struct {
 	status int
 }
 
-func commandStart(command []string) tea.Cmd {
+func commandStart(m *model) tea.Cmd {
 	return func() tea.Msg {
 		var args []string
-		if len(command) > 1 {
-			args = command[1:]
+		if len(m.command) > 1 {
+			args = m.command[1:]
 		}
 
-		executing = exec.CommandContext(context.Background(), command[0], args...) //nolint:gosec
-		executing.Stdin = os.Stdin
+		m.state.executing = exec.CommandContext(context.Background(), m.command[0], args...) //nolint:gosec
+		m.state.executing.Stdin = os.Stdin
 
 		isTerminal := term.IsTerminal(os.Stdout.Fd())
 
@@ -82,9 +82,9 @@ func commandStart(command []string) tea.Cmd {
 		// to redirecting stdout/stderr as usual to avoid issues.
 		//nolint:nestif
 		if isTerminal && runtime.GOOS == "windows" {
-			executing.Stdout = io.MultiWriter(&bothbuf, &outbuf)
-			executing.Stderr = io.MultiWriter(&bothbuf, &errbuf)
-			_ = executing.Run()
+			m.state.executing.Stdout = io.MultiWriter(&m.state.bothbuf, &m.state.outbuf)
+			m.state.executing.Stderr = io.MultiWriter(&m.state.bothbuf, &m.state.errbuf)
+			_ = m.state.executing.Run()
 		} else if isTerminal {
 			stdoutPty, err := openPty(os.Stdout)
 			if err != nil {
@@ -99,50 +99,55 @@ func commandStart(command []string) tea.Cmd {
 			defer stderrPty.Close() //nolint:errcheck
 
 			if outUnixPty, isOutUnixPty := stdoutPty.(*xpty.UnixPty); isOutUnixPty {
-				executing.Stdout = outUnixPty.Slave()
+				m.state.executing.Stdout = outUnixPty.Slave()
 			}
 			if errUnixPty, isErrUnixPty := stderrPty.(*xpty.UnixPty); isErrUnixPty {
-				executing.Stderr = errUnixPty.Slave()
+				m.state.executing.Stderr = errUnixPty.Slave()
 			}
 
-			go io.Copy(io.MultiWriter(&bothbuf, &outbuf), stdoutPty) //nolint:errcheck
-			go io.Copy(io.MultiWriter(&bothbuf, &errbuf), stderrPty) //nolint:errcheck
+			go io.Copy(io.MultiWriter(&m.state.bothbuf, &m.state.outbuf), stdoutPty) //nolint:errcheck
+			go io.Copy(io.MultiWriter(&m.state.bothbuf, &m.state.errbuf), stderrPty) //nolint:errcheck
 
-			if err = stdoutPty.Start(executing); err != nil {
+			if err = stdoutPty.Start(m.state.executing); err != nil {
 				return errorMsg(err)
 			}
-			_ = xpty.WaitProcess(context.Background(), executing)
+			_ = xpty.WaitProcess(context.Background(), m.state.executing)
 		} else {
-			executing.Stdout = os.Stdout
-			executing.Stderr = os.Stderr
-			_ = executing.Run()
+			m.state.executing.Stdout = os.Stdout
+			m.state.executing.Stderr = os.Stderr
+			_ = m.state.executing.Run()
 		}
 
-		status := executing.ProcessState.ExitCode()
+		status := m.state.executing.ProcessState.ExitCode()
 		if status == -1 {
 			status = 1
 		}
 
 		return finishCommandMsg{
-			stdout: outbuf.String(),
-			stderr: errbuf.String(),
-			output: bothbuf.String(),
+			stdout: m.state.outbuf.String(),
+			stderr: m.state.errbuf.String(),
+			output: m.state.bothbuf.String(),
 			status: status,
 		}
 	}
 }
 
-func commandAbort() tea.Msg {
-	if executing != nil && executing.Process != nil {
-		_ = executing.Process.Signal(syscall.SIGINT)
+func commandAbort(m *model) tea.Cmd {
+	return func() tea.Msg {
+		if m.state != nil && m.state.executing != nil && m.state.executing.Process != nil {
+			_ = m.state.executing.Process.Signal(syscall.SIGINT)
+		}
+		return tea.InterruptMsg{}
 	}
-	return tea.InterruptMsg{}
 }
 
 func (m model) Init() tea.Cmd {
+	if m.state == nil {
+		m.state = &spinState{}
+	}
 	return tea.Batch(
 		m.spinner.Tick,
-		commandStart(m.command),
+		commandStart(&m),
 	)
 }
 
@@ -152,11 +157,11 @@ func (m model) View() string {
 	}
 
 	var out string
-	if m.showStderr {
-		out += errbuf.String()
+	if m.showStderr && m.state != nil {
+		out += m.state.errbuf.String()
 	}
-	if m.showStdout {
-		out += outbuf.String()
+	if m.showStdout && m.state != nil {
+		out += m.state.outbuf.String()
 	}
 
 	if !m.isTTY {
@@ -186,7 +191,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyMsg:
 		switch msg.String() {
 		case "ctrl+c":
-			return m, commandAbort
+			return m, commandAbort(&m)
 		}
 	case errorMsg:
 		m.err = msg
