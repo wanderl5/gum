@@ -28,8 +28,16 @@ type Options struct {
 	StripANSI        bool          `help:"Strip ANSI sequences when reading from STDIN" default:"true" negatable:"" env:"GUM_CHOOSE_STRIP_ANSI"`
 	Padding          string        `help:"Padding" default:"${defaultPadding}" group:"Style Flags" env:"GUM_CHOOSE_PADDING"`
 
-	CursorStyle       style.Styles `embed:"" prefix:"cursor." set:"defaultForeground=212" envprefix:"GUM_CHOOSE_CURSOR_"`
-	HeaderStyle       style.Styles `embed:"" prefix:"header." set:"defaultForeground=99" envprefix:"GUM_CHOOSE_HEADER_"`
-	ItemStyle         style.Styles `embed:"" prefix:"item." hidden:"" envprefix:"GUM_CHOOSE_ITEM_"`
-	SelectedItemStyle style.Styles `embed:"" prefix:"selected." set:"defaultForeground=212" envprefix:"GUM_CHOOSE_SELECTED_"`
+	Searchable        bool          `help:"Enable searchable mode with text input filtering" negatable:"" env:"GUM_CHOOSE_SEARCHABLE"`
+	SearchPlaceholder string        `help:"Placeholder value for search input" default:"Search..." env:"GUM_CHOOSE_SEARCH_PLACEHOLDER"`
+	SearchPrompt      string        `help:"Prompt to display for search input" default:"> " env:"GUM_CHOOSE_SEARCH_PROMPT"`
+
+	CursorStyle         style.Styles `embed:"" prefix:"cursor." set:"defaultForeground=212" envprefix:"GUM_CHOOSE_CURSOR_"`
+	HeaderStyle         style.Styles `embed:"" prefix:"header." set:"defaultForeground=99" envprefix:"GUM_CHOOSE_HEADER_"`
+	ItemStyle           style.Styles `embed:"" prefix:"item." hidden:"" envprefix:"GUM_CHOOSE_ITEM_"`
+	SelectedItemStyle   style.Styles `embed:"" prefix:"selected." set:"defaultForeground=212" envprefix:"GUM_CHOOSE_SELECTED_"`
+	SearchPromptStyle   style.Styles `embed:"" prefix:"search-prompt." set:"defaultForeground=240" envprefix:"GUM_CHOOSE_SEARCH_PROMPT_"`
+	SearchTextStyle     style.Styles `embed:"" prefix:"search-text." envprefix:"GUM_CHOOSE_SEARCH_TEXT_"`
+	SearchPlaceholderStyle style.Styles `embed:"" prefix:"search-placeholder." set:"defaultForeground=240" envprefix:"GUM_CHOOSE_SEARCH_PLACEHOLDER_"`
+	SearchMatchStyle    style.Styles `embed:"" prefix:"search-match." set:"defaultForeground=212" envprefix:"GUM_CHOOSE_SEARCH_MATCH_"`
 }

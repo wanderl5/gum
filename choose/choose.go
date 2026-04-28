@@ -16,9 +16,11 @@ import (
 	"github.com/charmbracelet/bubbles/help"
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/paginator"
+	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/exp/ordered"
+	"github.com/rivo/uniseg"
 )
 
 func defaultKeymap() keymap {
@@ -63,6 +65,14 @@ func defaultKeymap() keymap {
 			key.WithKeys("enter", "ctrl+q"),
 			key.WithHelp("enter", "submit"),
 		),
+		FocusInSearch: key.NewBinding(
+			key.WithKeys("/"),
+			key.WithHelp("/", "search"),
+		),
+		FocusOutSearch: key.NewBinding(
+			key.WithKeys("esc"),
+			key.WithHelp("esc", "blur search"),
+		),
 	}
 }
 
@@ -77,7 +87,9 @@ type keymap struct {
 	Toggle,
 	Abort,
 	Quit,
-	Submit key.Binding
+	Submit,
+	FocusInSearch,
+	FocusOutSearch key.Binding
 }
 
 // FullHelp implements help.KeyMap.
@@ -93,6 +105,7 @@ func (k keymap) ShortHelp() []key.Binding {
 		),
 		k.Submit,
 		k.ToggleAll,
+		k.FocusInSearch,
 	}
 }
 
@@ -105,6 +118,7 @@ type model struct {
 	cursorPrefix     string
 	header           string
 	items            []item
+	filteredIndices  []int
 	quitting         bool
 	submitted        bool
 	index            int
@@ -115,6 +129,10 @@ type model struct {
 	showHelp         bool
 	help             help.Model
 	keymap           keymap
+
+	searchable       bool
+	textinput        textinput.Model
+	searchMatchStyle lipgloss.Style
 
 	// styles
 	cursorStyle       lipgloss.Style
@@ -129,101 +147,167 @@ type item struct {
 	order    int
 }
 
-func (m model) Init() tea.Cmd { return nil }
+func (m model) Init() tea.Cmd {
+	if m.searchable {
+		return textinput.Blink
+	}
+	return nil
+}
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var cmd, icmd tea.Cmd
+
+	if m.searchable {
+		m.textinput, icmd = m.textinput.Update(msg)
+	}
+
+	displayItems := m.getDisplayItems()
+
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		return m, nil
 
 	case tea.KeyMsg:
-		start, end := m.paginator.GetSliceBounds(len(m.items))
 		km := m.keymap
-		switch {
-		case key.Matches(msg, km.Down):
-			m.index++
-			if m.index >= len(m.items) {
+		start, end := m.paginator.GetSliceBounds(len(displayItems))
+
+		if m.searchable && m.textinput.Focused() {
+			switch {
+			case key.Matches(msg, km.FocusOutSearch):
+				if m.textinput.Value() == "" {
+					m.textinput.Blur()
+				} else {
+					m.textinput.SetValue("")
+					m.filterItems()
+					m.paginator.SetTotalPages((len(m.getDisplayItems()) + m.height - 1) / m.height)
+					m.index = ordered.Clamp(m.index, 0, len(m.getDisplayItems())-1)
+				}
+			case key.Matches(msg, km.Abort):
+				m.quitting = true
+				return m, tea.Interrupt
+			case key.Matches(msg, km.Submit):
+				m.quitting = true
+				if m.limit <= 1 && m.numSelected < 1 && len(displayItems) > 0 {
+					actualIdx := m.getActualIndex(m.index)
+					m.items[actualIdx].selected = true
+				}
+				m.submitted = true
+				return m, tea.Quit
+			case key.Matches(msg, km.Down, km.Up, km.Right, km.Left, km.Home, km.End):
+			default:
+				oldValue := m.textinput.Value()
+				m.filterItems()
+				newDisplayItems := m.getDisplayItems()
+				if oldValue != m.textinput.Value() || len(newDisplayItems) != len(displayItems) {
+					m.paginator.SetTotalPages((len(newDisplayItems) + m.height - 1) / m.height)
+					m.paginator.Page = 0
+					m.index = 0
+				}
+				displayItems = newDisplayItems
+			}
+		} else {
+			switch {
+			case key.Matches(msg, km.FocusInSearch):
+				if m.searchable {
+					m.textinput.Focus()
+				}
+			case key.Matches(msg, km.Down):
+				m.index++
+				if m.index >= len(displayItems) {
+					m.index = 0
+					m.paginator.Page = 0
+				}
+				if m.index >= end {
+					m.paginator.NextPage()
+				}
+			case key.Matches(msg, km.Up):
+				m.index--
+				if m.index < 0 {
+					m.index = len(displayItems) - 1
+					m.paginator.Page = m.paginator.TotalPages - 1
+				}
+				if m.index < start {
+					m.paginator.PrevPage()
+				}
+			case key.Matches(msg, km.Right):
+				m.index = ordered.Clamp(m.index+m.height, 0, max(0, len(displayItems)-1))
+				m.paginator.NextPage()
+			case key.Matches(msg, km.Left):
+				m.index = ordered.Clamp(m.index-m.height, 0, max(0, len(displayItems)-1))
+				m.paginator.PrevPage()
+			case key.Matches(msg, km.End):
+				m.index = max(0, len(displayItems)-1)
+				m.paginator.Page = m.paginator.TotalPages - 1
+			case key.Matches(msg, km.Home):
 				m.index = 0
 				m.paginator.Page = 0
+			case key.Matches(msg, km.ToggleAll):
+				if m.limit <= 1 {
+					break
+				}
+				if m.numSelected < len(displayItems) && m.numSelected < m.limit {
+					m = m.selectAll()
+				} else {
+					m = m.deselectAll()
+				}
+			case key.Matches(msg, km.Quit):
+				m.quitting = true
+				return m, tea.Quit
+			case key.Matches(msg, km.Abort):
+				m.quitting = true
+				return m, tea.Interrupt
+			case key.Matches(msg, km.Toggle):
+				if m.limit == 1 {
+					break
+				}
+				if len(displayItems) == 0 {
+					break
+				}
+				actualIdx := m.getActualIndex(m.index)
+				if m.items[actualIdx].selected {
+					m.items[actualIdx].selected = false
+					m.numSelected--
+				} else if m.numSelected < m.limit {
+					m.items[actualIdx].selected = true
+					m.items[actualIdx].order = m.currentOrder
+					m.numSelected++
+					m.currentOrder++
+				}
+			case key.Matches(msg, km.Submit):
+				m.quitting = true
+				if m.limit <= 1 && m.numSelected < 1 && len(displayItems) > 0 {
+					actualIdx := m.getActualIndex(m.index)
+					m.items[actualIdx].selected = true
+				}
+				m.submitted = true
+				return m, tea.Quit
 			}
-			if m.index >= end {
-				m.paginator.NextPage()
-			}
-		case key.Matches(msg, km.Up):
-			m.index--
-			if m.index < 0 {
-				m.index = len(m.items) - 1
-				m.paginator.Page = m.paginator.TotalPages - 1
-			}
-			if m.index < start {
-				m.paginator.PrevPage()
-			}
-		case key.Matches(msg, km.Right):
-			m.index = ordered.Clamp(m.index+m.height, 0, len(m.items)-1)
-			m.paginator.NextPage()
-		case key.Matches(msg, km.Left):
-			m.index = ordered.Clamp(m.index-m.height, 0, len(m.items)-1)
-			m.paginator.PrevPage()
-		case key.Matches(msg, km.End):
-			m.index = len(m.items) - 1
-			m.paginator.Page = m.paginator.TotalPages - 1
-		case key.Matches(msg, km.Home):
-			m.index = 0
-			m.paginator.Page = 0
-		case key.Matches(msg, km.ToggleAll):
-			if m.limit <= 1 {
-				break
-			}
-			if m.numSelected < len(m.items) && m.numSelected < m.limit {
-				m = m.selectAll()
-			} else {
-				m = m.deselectAll()
-			}
-		case key.Matches(msg, km.Quit):
-			m.quitting = true
-			return m, tea.Quit
-		case key.Matches(msg, km.Abort):
-			m.quitting = true
-			return m, tea.Interrupt
-		case key.Matches(msg, km.Toggle):
-			if m.limit == 1 {
-				break // no op
-			}
-
-			if m.items[m.index].selected {
-				m.items[m.index].selected = false
-				m.numSelected--
-			} else if m.numSelected < m.limit {
-				m.items[m.index].selected = true
-				m.items[m.index].order = m.currentOrder
-				m.numSelected++
-				m.currentOrder++
-			}
-		case key.Matches(msg, km.Submit):
-			m.quitting = true
-			if m.limit <= 1 && m.numSelected < 1 {
-				m.items[m.index].selected = true
-			}
-			m.submitted = true
-			return m, tea.Quit
 		}
 	}
 
-	var cmd tea.Cmd
-	m.paginator, cmd = m.paginator.Update(msg)
-	return m, cmd
+	if m.searchable {
+		m.keymap.FocusInSearch.SetEnabled(!m.textinput.Focused())
+		m.keymap.FocusOutSearch.SetEnabled(m.textinput.Focused())
+	}
+
+	var pcmd tea.Cmd
+	m.paginator, pcmd = m.paginator.Update(msg)
+
+	return m, tea.Batch(cmd, icmd, pcmd)
 }
 
 func (m model) selectAll() model {
-	for i := range m.items {
+	displayItems := m.getDisplayItems()
+	for displayIdx := range displayItems {
 		if m.numSelected >= m.limit {
-			break // do not exceed given limit
+			break
 		}
-		if m.items[i].selected {
+		actualIdx := m.getActualIndex(displayIdx)
+		if m.items[actualIdx].selected {
 			continue
 		}
-		m.items[i].selected = true
-		m.items[i].order = m.currentOrder
+		m.items[actualIdx].selected = true
+		m.items[actualIdx].order = m.currentOrder
 		m.numSelected++
 		m.currentOrder++
 	}
@@ -231,9 +315,11 @@ func (m model) selectAll() model {
 }
 
 func (m model) deselectAll() model {
-	for i := range m.items {
-		m.items[i].selected = false
-		m.items[i].order = 0
+	displayItems := m.getDisplayItems()
+	for displayIdx := range displayItems {
+		actualIdx := m.getActualIndex(displayIdx)
+		m.items[actualIdx].selected = false
+		m.items[actualIdx].order = 0
 	}
 	m.numSelected = 0
 	m.currentOrder = 0
@@ -247,28 +333,35 @@ func (m model) View() string {
 
 	var s strings.Builder
 
-	start, end := m.paginator.GetSliceBounds(len(m.items))
-	for i, item := range m.items[start:end] {
-		if i == m.index%m.height {
+	displayItems := m.getDisplayItems()
+	start, end := m.paginator.GetSliceBounds(len(displayItems))
+
+	for i := start; i < end; i++ {
+		item := displayItems[i]
+		displayIndex := i - start
+
+		if displayIndex == m.index%m.height {
 			s.WriteString(m.cursorStyle.Render(m.cursor))
 		} else {
 			s.WriteString(strings.Repeat(" ", lipgloss.Width(m.cursor)))
 		}
 
+		highlightedText := m.highlightText(item.text)
+
 		if item.selected {
-			s.WriteString(m.selectedItemStyle.Render(m.selectedPrefix + item.text))
-		} else if i == m.index%m.height {
-			s.WriteString(m.cursorStyle.Render(m.cursorPrefix + item.text))
+			s.WriteString(m.selectedItemStyle.Render(m.selectedPrefix + highlightedText))
+		} else if displayIndex == m.index%m.height {
+			s.WriteString(m.cursorStyle.Render(m.cursorPrefix + highlightedText))
 		} else {
-			s.WriteString(m.itemStyle.Render(m.unselectedPrefix + item.text))
+			s.WriteString(m.itemStyle.Render(m.unselectedPrefix + highlightedText))
 		}
-		if i != m.height {
+		if displayIndex != m.height-1 || i != end-1 {
 			s.WriteRune('\n')
 		}
 	}
 
 	if m.paginator.TotalPages > 1 {
-		s.WriteString(strings.Repeat("\n", m.height-m.paginator.ItemsOnPage(len(m.items))+1))
+		s.WriteString(strings.Repeat("\n", m.height-m.paginator.ItemsOnPage(len(displayItems))+1))
 		s.WriteString("  " + m.paginator.View())
 	}
 
@@ -276,6 +369,9 @@ func (m model) View() string {
 
 	if m.header != "" {
 		parts = append(parts, m.headerStyle.Render(m.header))
+	}
+	if m.searchable {
+		parts = append(parts, m.textinput.View())
 	}
 	parts = append(parts, s.String())
 	if m.showHelp {
@@ -286,4 +382,116 @@ func (m model) View() string {
 	return lipgloss.NewStyle().
 		Padding(m.padding...).
 		Render(view)
+}
+
+func (m model) getDisplayItems() []item {
+	if !m.searchable || m.filteredIndices == nil {
+		return m.items
+	}
+	displayItems := make([]item, len(m.filteredIndices))
+	for i, idx := range m.filteredIndices {
+		displayItems[i] = m.items[idx]
+	}
+	return displayItems
+}
+
+func (m model) getActualIndex(displayIndex int) int {
+	if !m.searchable || m.filteredIndices == nil {
+		return displayIndex
+	}
+	if displayIndex >= 0 && displayIndex < len(m.filteredIndices) {
+		return m.filteredIndices[displayIndex]
+	}
+	return displayIndex
+}
+
+func (m *model) filterItems() {
+	if !m.searchable {
+		return
+	}
+	searchText := strings.ToLower(m.textinput.Value())
+	if searchText == "" {
+		m.filteredIndices = nil
+		return
+	}
+	m.filteredIndices = []int{}
+	for i, item := range m.items {
+		if strings.Contains(strings.ToLower(item.text), searchText) {
+			m.filteredIndices = append(m.filteredIndices, i)
+		}
+	}
+}
+
+func (m model) highlightText(text string) string {
+	if !m.searchable || m.textinput.Value() == "" {
+		return text
+	}
+	searchText := strings.ToLower(m.textinput.Value())
+	lowerText := strings.ToLower(text)
+	matchedIndexes := []int{}
+	pos := 0
+	for {
+		idx := strings.Index(lowerText[pos:], searchText)
+		if idx == -1 {
+			break
+		}
+		for i := 0; i < len(searchText); i++ {
+			matchedIndexes = append(matchedIndexes, pos+idx+i)
+		}
+		pos = pos + idx + len(searchText)
+	}
+	if len(matchedIndexes) == 0 {
+		return text
+	}
+	ranges := matchedRanges(matchedIndexes)
+	var lipglossRanges []lipgloss.Range
+	for _, rng := range ranges {
+		start, stop := bytePosToVisibleCharPos(text, rng)
+		lipglossRanges = append(lipglossRanges, lipgloss.NewRange(start, stop+1, m.searchMatchStyle))
+	}
+	return lipgloss.StyleRanges(text, lipglossRanges...)
+}
+
+func matchedRanges(in []int) [][2]int {
+	if len(in) == 0 {
+		return [][2]int{}
+	}
+	current := [2]int{in[0], in[0]}
+	if len(in) == 1 {
+		return [][2]int{current}
+	}
+	var out [][2]int
+	for i := 1; i < len(in); i++ {
+		if in[i] == current[1]+1 {
+			current[1] = in[i]
+		} else {
+			out = append(out, current)
+			current = [2]int{in[i], in[i]}
+		}
+	}
+	out = append(out, current)
+	return out
+}
+
+func bytePosToVisibleCharPos(str string, rng [2]int) (int, int) {
+	bytePos, byteStart, byteStop := 0, rng[0], rng[1]
+	pos, start, stop := 0, 0, 0
+	gr := uniseg.NewGraphemes(str)
+	for byteStart > bytePos {
+		if !gr.Next() {
+			break
+		}
+		bytePos += len(gr.Str())
+		pos += max(1, gr.Width())
+	}
+	start = pos
+	for byteStop > bytePos {
+		if !gr.Next() {
+			break
+		}
+		bytePos += len(gr.Str())
+		pos += max(1, gr.Width())
+	}
+	stop = pos
+	return start, stop
 }
